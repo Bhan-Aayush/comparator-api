@@ -2,4 +2,4 @@ fastapi
 python-multipart
 requests
 supabase
-uvicorn[standard]
+uvicorn

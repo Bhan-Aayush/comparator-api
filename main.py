@@ -1,40 +1,45 @@
-from pathlib import Path
-from tempfile import NamedTemporaryFile
-
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+import tempfile, os
 from pipeline import run_pipeline
 
-app = FastAPI(title="Comparator API", version="1.0.0")
+app = FastAPI(title="Comparator Report API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
-def health() -> dict:
+def health():
     return {"status": "ok"}
 
 
-@app.post("/process-report")
-async def process_report(
+@app.post("/upload-report")
+async def upload_report(
     file: UploadFile = File(...),
     user_id: str = Form(...),
     query_name: str = Form(...),
     cleanup_days: int = Form(30),
-) -> dict:
-    suffix = Path(file.filename or "report.html").suffix or ".html"
+):
+    # Save uploaded HTML to a temp file
+    contents = await file.read()
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".html") as tmp:
+        tmp.write(contents)
+        tmp_path = tmp.name
 
     try:
-        with NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-            temp_path = Path(temp_file.name)
-            temp_file.write(await file.read())
-
-        return run_pipeline(
-            html_path=str(temp_path),
+        result = run_pipeline(
+            html_path=tmp_path,
             user_id=user_id,
             query_name=query_name,
             cleanup_days=cleanup_days,
         )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
     finally:
-        if "temp_path" in locals() and temp_path.exists():
-            temp_path.unlink()
+        os.unlink(tmp_path)
